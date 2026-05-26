@@ -1,0 +1,1504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Face Scan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,700;1,9..144,400&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #faf7f1;
+    --paper-2: #f3efe6;
+    --ink: #1a1916;
+    --ink-2: #44423d;
+    --muted: #8b867c;
+    --line: #d9d4c8;
+    --line-2: #c5bfaf;
+    --accent: #b8442c;
+    --accent-soft: #b8442c14;
+    --serif: "Fraunces", "Georgia", serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-weight: 300;
+    height: 100%;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* ---------- Topbar ---------- */
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 64px;
+    padding: 0 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    z-index: 50;
+  }
+  .brand {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+    font-style: italic;
+  }
+  .brand .ampersand { color: var(--accent); margin: 0 2px; }
+  .brand .small {
+    font-family: var(--mono);
+    font-style: normal;
+    font-size: 9px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-left: 12px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .tab {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 10px 16px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid transparent;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active {
+    color: var(--ink);
+    border-bottom-color: var(--accent);
+  }
+  .tab .num { color: var(--accent); margin-right: 6px; font-weight: 400; }
+
+  .status {
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    gap: 20px;
+  }
+  .status b {
+    color: var(--ink);
+    font-weight: 400;
+  }
+  .status .dot {
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+
+  /* ---------- Main grid ---------- */
+  .stage {
+    position: fixed;
+    top: 64px; left: 0; right: 0; bottom: 48px;
+    display: grid;
+    grid-template-columns: 1fr 320px;
+  }
+  @media (max-width: 880px) {
+    .stage { grid-template-columns: 1fr; }
+    .sidepanel { display: none; }
+  }
+
+  /* ---------- Camera area ---------- */
+  .camera-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+    overflow: hidden;
+  }
+  .camera-frame {
+    position: relative;
+    width: min(100%, 680px);
+    aspect-ratio: 4 / 3;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+  }
+  video, canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  video { transform: scaleX(-1); background: #000; }
+  canvas { transform: scaleX(-1); pointer-events: none; z-index: 2; }
+
+  /* Sampling region rectangles (drawn in canvas, but for hair we may overlay) */
+
+  /* Scan progress strip across the top of the frame */
+  .scanstrip {
+    position: absolute;
+    top: 0; left: 0;
+    height: 2px;
+    width: 0%;
+    background: var(--accent);
+    z-index: 3;
+    transition: width 0.1s linear;
+  }
+
+  /* Timer pill */
+  .timer-pill {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: rgba(250, 247, 241, 0.92);
+    border: 1px solid var(--line-2);
+    padding: 6px 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    font-weight: 400;
+    z-index: 6;
+    opacity: 0;
+    transition: opacity 0.2s;
+    letter-spacing: 0.02em;
+  }
+  .timer-pill .lab {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-right: 8px;
+  }
+  .scanning .timer-pill { opacity: 1; }
+
+  /* Status label */
+  .feed-label {
+    position: absolute;
+    top: 16px; left: 16px;
+    font-size: 9px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: rgba(250, 247, 241, 0.92);
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    z-index: 6;
+  }
+  .feed-label b { color: var(--ink); font-weight: 500; }
+
+  /* CTA */
+  .controls {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    gap: 10px;
+  }
+  button.cta {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    padding: 12px 28px;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.15s;
+  }
+  button.cta:hover:not(:disabled) {
+    background: var(--accent);
+  }
+  button.cta:active { transform: scale(0.98); }
+  button.cta:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  button.ghost {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 12px 18px;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line-2);
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  button.ghost:hover { border-color: var(--ink); }
+
+  /* ---------- Side panel ---------- */
+  .sidepanel {
+    border-left: 1px solid var(--line);
+    background: var(--paper);
+    padding: 32px 28px;
+    overflow-y: auto;
+  }
+  .panel-section {
+    margin-bottom: 32px;
+  }
+  .panel-h {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .panel-h .idx { color: var(--accent); }
+
+  .key-val {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 8px 0;
+    border-bottom: 1px dashed var(--line);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .key-val b {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-style: italic;
+    font-size: 15px;
+    color: var(--ink);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .live-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 6px 0;
+    align-items: center;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .live-row b {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 14px;
+    color: var(--ink);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .live-bar {
+    grid-column: 1 / -1;
+    height: 2px;
+    background: var(--line);
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .live-bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ink);
+    transition: width 0.25s;
+  }
+  .live-bar.alive i { background: var(--accent); }
+
+  .note {
+    font-size: 11px;
+    line-height: 1.65;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+  .note em {
+    font-family: var(--serif);
+    font-style: italic;
+    color: var(--ink-2);
+  }
+
+  /* ---------- Footer ---------- */
+  .footer {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 48px;
+    padding: 0 32px;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    z-index: 50;
+  }
+  .footer em {
+    font-family: var(--serif);
+    font-style: italic;
+    color: var(--ink-2);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  /* ---------- Results overlay ---------- */
+  .results {
+    position: fixed;
+    inset: 64px 0 48px 0;
+    background: var(--paper);
+    z-index: 100;
+    overflow-y: auto;
+    display: none;
+  }
+  .results.show { display: block; }
+  .results-inner {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 64px 48px;
+  }
+  @media (max-width: 700px) {
+    .results-inner { padding: 40px 24px; }
+  }
+
+  .res-eyebrow {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 24px;
+  }
+  .res-eyebrow .accent { color: var(--accent); }
+
+  .res-hero {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 48px;
+    align-items: end;
+    padding-bottom: 48px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 48px;
+  }
+  @media (max-width: 640px) {
+    .res-hero { grid-template-columns: 1fr; gap: 16px; }
+  }
+
+  .res-number {
+    font-family: var(--serif);
+    font-weight: 300;
+    font-size: 180px;
+    line-height: 0.85;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+  .res-number .dot { color: var(--accent); }
+  .res-number .of {
+    font-size: 24px;
+    color: var(--muted);
+    font-weight: 400;
+    margin-left: 6px;
+    vertical-align: top;
+    margin-top: 12px;
+    display: inline-block;
+  }
+
+  .res-verdict {
+    font-family: var(--serif);
+    font-style: italic;
+    font-weight: 300;
+    font-size: 28px;
+    line-height: 1.25;
+    color: var(--ink);
+    max-width: 28ch;
+  }
+
+  .res-features {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    margin-bottom: 48px;
+  }
+  @media (max-width: 640px) {
+    .res-features { grid-template-columns: 1fr; }
+  }
+  .res-feat {
+    background: var(--paper);
+    padding: 28px;
+  }
+  .res-feat .tag {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .res-feat.best .tag::before { content: "↑ "; color: var(--accent); }
+  .res-feat.worst .tag::before { content: "○ "; color: var(--muted); }
+  .res-feat .name {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 26px;
+    letter-spacing: -0.01em;
+    margin-bottom: 10px;
+  }
+  .res-feat .name em { font-style: italic; color: var(--accent); }
+  .res-feat .desc {
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--ink-2);
+    letter-spacing: 0.02em;
+  }
+  .res-feat .score-mini {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 14px;
+    color: var(--muted);
+    margin-top: 14px;
+  }
+
+  .res-breakdown-h {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 28px;
+  }
+  .res-bd {
+    display: flex;
+    flex-direction: column;
+  }
+  .res-bd .row {
+    display: grid;
+    grid-template-columns: 180px 1fr 70px;
+    gap: 24px;
+    align-items: center;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .res-bd .row:first-child { border-top: 1px solid var(--line); }
+  .res-bd .row .lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+  .res-bd .row .bar {
+    height: 2px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .res-bd .row .bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ink);
+    transition: width 1s cubic-bezier(.2,.8,.2,1);
+  }
+  .res-bd .row .val {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: 22px;
+    text-align: right;
+    color: var(--ink);
+  }
+  .res-bd .row .val .small {
+    font-size: 13px;
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  .res-actions {
+    display: flex;
+    justify-content: center;
+    margin-top: 56px;
+    gap: 12px;
+  }
+
+  /* ---------- Loader ---------- */
+  .loader {
+    position: fixed;
+    inset: 0;
+    background: var(--paper);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    transition: opacity 0.4s;
+  }
+  .loader.hide { opacity: 0; pointer-events: none; }
+  .loader .ring {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-top-color: var(--ink);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader .label {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  /* ---------- Error toast ---------- */
+  .err {
+    position: fixed;
+    bottom: 64px; left: 50%;
+    transform: translateX(-50%);
+    background: var(--paper);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    padding: 12px 20px;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    z-index: 150;
+    display: none;
+  }
+  .err.show { display: block; }
+
+  /* Mode body modifier */
+  .mode-complexion .key-points-mode { display: none; }
+
+</style>
+</head>
+<body>
+
+<div class="loader" id="loader">
+  <div class="ring"></div>
+  <div class="label">preparing the camera</div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <em>Face</em><span class="ampersand"> &amp; </span><em>Skin</em>
+    <span class="small">SCAN STUDIO</span>
+  </div>
+
+  <nav class="tabs">
+    <button class="tab active" data-mode="proportions"><span class="num">01</span>Proportions</button>
+    <button class="tab" data-mode="complexion"><span class="num">02</span>Complexion</button>
+  </nav>
+
+  <div class="status">
+    <span><span class="dot"></span>FACE <b id="faceStatus">—</b></span>
+    <span>FPS <b id="fpsStatus">0</b></span>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+  <section class="camera-wrap">
+    <div class="camera-frame" id="frame">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+
+      <div class="scanstrip" id="scanstrip"></div>
+
+      <div class="feed-label">FEED <b id="feedStatus">STANDBY</b></div>
+
+      <div class="timer-pill">
+        <span class="lab">REMAINING</span><span id="timerNum">10s</span>
+      </div>
+
+      <div class="controls">
+        <button class="cta" id="startBtn" disabled>Begin Scan</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="sidepanel">
+    <div class="panel-section">
+      <div class="panel-h"><span class="idx" id="modeIdx">01</span><span id="modeName">PROPORTIONS</span></div>
+      <div class="key-val"><span>Landmarks</span><b id="lmCount">000</b></div>
+      <div class="key-val"><span>Confidence</span><b id="confVal">0%</b></div>
+      <div class="key-val"><span>Tilt</span><b id="tiltX">0°</b></div>
+      <div class="key-val" style="border-bottom:none"><span>Yaw</span><b id="tiltY">0°</b></div>
+    </div>
+
+    <div class="panel-section" id="liveMetrics">
+      <div class="panel-h"><span>Live readings</span><span class="idx">▸</span></div>
+      <!-- populated by JS per mode -->
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-h"><span>Notes</span></div>
+      <div class="note" id="modeNotes">
+        Sit <em>40–60cm</em> from the camera. Face the lens directly. Good, even lighting helps accuracy.
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="results" id="results">
+  <div class="results-inner">
+    <div class="res-eyebrow"><span class="accent">●</span> &nbsp; SCAN COMPLETE &nbsp;·&nbsp; <span id="resModeName">PROPORTIONS</span></div>
+
+    <div class="res-hero">
+      <div class="res-number">
+        <span id="finalScoreInt">0</span><span class="dot">.</span><span id="finalScoreDec">0</span>
+        <span class="of">/10</span>
+      </div>
+      <div class="res-verdict" id="verdict">—</div>
+    </div>
+
+    <div class="res-features">
+      <div class="res-feat best">
+        <div class="tag">STANDOUT</div>
+        <div class="name"><em id="bestName">—</em></div>
+        <div class="desc" id="bestDesc">—</div>
+        <div class="score-mini" id="bestScore">—</div>
+      </div>
+      <div class="res-feat worst">
+        <div class="tag">SIGNATURE</div>
+        <div class="name" id="worstName">—</div>
+        <div class="desc" id="worstDesc">—</div>
+        <div class="score-mini" id="worstScore">—</div>
+      </div>
+    </div>
+
+    <div class="res-breakdown-h">Full breakdown</div>
+    <div class="res-bd" id="breakdown"></div>
+
+    <div class="res-actions">
+      <button class="cta" id="rescanBtn">Run Again</button>
+      <button class="ghost" id="switchBtn">Switch Mode</button>
+    </div>
+  </div>
+</div>
+
+<footer class="footer">
+  <div><em>For fun, not for science.</em> &nbsp;·&nbsp; Faces are more than numbers.</div>
+  <div>v2.0</div>
+</footer>
+
+<div class="err" id="err"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+<script>
+"use strict";
+
+// ============ DOM ============
+const $ = (id) => document.getElementById(id);
+const video = $("video");
+const canvas = $("overlay");
+const ctx = canvas.getContext("2d");
+const frame = $("frame");
+const startBtn = $("startBtn");
+const rescanBtn = $("rescanBtn");
+const switchBtn = $("switchBtn");
+const loader = $("loader");
+const scanstrip = $("scanstrip");
+const timerNum = $("timerNum");
+const lmCount = $("lmCount");
+const confVal = $("confVal");
+const tiltX = $("tiltX");
+const tiltY = $("tiltY");
+const faceStatus = $("faceStatus");
+const feedStatus = $("feedStatus");
+const fpsStatus = $("fpsStatus");
+const errBox = $("err");
+const results = $("results");
+const liveMetrics = $("liveMetrics");
+const modeIdx = $("modeIdx");
+const modeName = $("modeName");
+const modeNotes = $("modeNotes");
+const resModeName = $("resModeName");
+
+// Offscreen canvas for pixel sampling
+const sampleCanvas = document.createElement("canvas");
+const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+
+// ============ State ============
+let faceMesh = null;
+let camera = null;
+let latestLandmarks = null;
+let scanning = false;
+let scanStartTime = 0;
+let scanSamples = [];
+let fpsFrames = 0;
+let fpsLast = performance.now();
+let currentMode = "proportions"; // or "complexion"
+
+// ============ Utils ============
+function showError(msg) {
+  errBox.textContent = msg;
+  errBox.classList.add("show");
+  setTimeout(() => errBox.classList.remove("show"), 4000);
+}
+function dist2(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+// ============ MediaPipe landmarks ============
+const LM = {
+  noseTip: 1, foreheadTop: 10, chin: 152,
+  leftFace: 234, rightFace: 454,
+  leftEyeOuter: 33, leftEyeInner: 133, rightEyeInner: 362, rightEyeOuter: 263,
+  leftEyeTop: 159, leftEyeBottom: 145, rightEyeTop: 386, rightEyeBottom: 374,
+  leftMouth: 61, rightMouth: 291,
+  upperLipTop: 0, upperLipBottom: 13, lowerLipTop: 14, lowerLipBottom: 17,
+  leftJaw: 172, rightJaw: 397,
+  leftCheek: 116, rightCheek: 345,
+  noseBridge: 168, noseBottom: 2,
+  leftBrowInner: 55, rightBrowInner: 285,
+};
+
+const KEY_POINTS = new Set([
+  LM.noseTip, LM.foreheadTop, LM.chin, LM.leftFace, LM.rightFace,
+  LM.leftEyeOuter, LM.leftEyeInner, LM.rightEyeInner, LM.rightEyeOuter,
+  LM.leftEyeTop, LM.leftEyeBottom, LM.rightEyeTop, LM.rightEyeBottom,
+  LM.leftMouth, LM.rightMouth, LM.upperLipTop, LM.lowerLipBottom,
+  LM.leftJaw, LM.rightJaw, LM.leftCheek, LM.rightCheek,
+]);
+
+// ============ PROPORTIONS SCORING ============
+function metricsProportions(lm) {
+  const fW = dist2(lm[LM.leftFace], lm[LM.rightFace]);
+  const fH = dist2(lm[LM.foreheadTop], lm[LM.chin]);
+
+  // Symmetry
+  const mid = (lm[LM.foreheadTop].x + lm[LM.chin].x) / 2;
+  const pairs = [
+    [LM.leftEyeOuter, LM.rightEyeOuter],
+    [LM.leftEyeInner, LM.rightEyeInner],
+    [LM.leftMouth, LM.rightMouth],
+    [LM.leftFace, LM.rightFace],
+    [LM.leftJaw, LM.rightJaw],
+    [LM.leftCheek, LM.rightCheek],
+  ];
+  let symErr = 0;
+  for (const [l, r] of pairs) {
+    const ld = Math.abs(lm[l].x - mid);
+    const rd = Math.abs(lm[r].x - mid);
+    symErr += Math.abs(ld - rd) / ((ld + rd) || 1e-6);
+    symErr += Math.abs(lm[l].y - lm[r].y) * 4;
+  }
+  symErr /= pairs.length;
+  const Symmetry = clamp(10 - symErr * 22, 0, 10);
+
+  // Eyes
+  const leyeW = dist2(lm[LM.leftEyeOuter], lm[LM.leftEyeInner]);
+  const reyeW = dist2(lm[LM.rightEyeInner], lm[LM.rightEyeOuter]);
+  const leyeH = dist2(lm[LM.leftEyeTop], lm[LM.leftEyeBottom]);
+  const reyeH = dist2(lm[LM.rightEyeTop], lm[LM.rightEyeBottom]);
+  const eyeAR = ((leyeH/leyeW) + (reyeH/reyeW)) / 2;
+  const eyeWRel = ((leyeW + reyeW) / 2) / fW;
+  const eyeSpace = dist2(lm[LM.leftEyeInner], lm[LM.rightEyeInner]) / fW;
+  let Eyes = 7.5;
+  Eyes += clamp(1 - Math.abs(eyeAR - 0.35) * 6, -1, 1);
+  Eyes += clamp(1 - Math.abs(eyeWRel - 0.21) * 18, -1, 1);
+  Eyes += clamp(1 - Math.abs(eyeSpace - 0.21) * 18, -1, 1);
+  Eyes = clamp(Eyes, 0, 10);
+
+  // Lips
+  const upperH = dist2(lm[LM.upperLipTop], lm[LM.upperLipBottom]);
+  const lowerH = dist2(lm[LM.lowerLipTop], lm[LM.lowerLipBottom]);
+  const mouthW = dist2(lm[LM.leftMouth], lm[LM.rightMouth]);
+  const lipFull = (upperH + lowerH) / mouthW;
+  const lipRatio = lowerH / Math.max(upperH, 1e-5);
+  let Lips = 7.5;
+  Lips += clamp(1 - Math.abs(lipFull - 0.32) * 10, -1, 1);
+  Lips += clamp(1 - Math.abs(lipRatio - 1.6) * 1.5, -1, 1);
+  Lips += clamp(1 - Math.abs(mouthW / fW - 0.36) * 12, -1, 1);
+  Lips = clamp(Lips, 0, 10);
+
+  // Jaw
+  const jawWidth = dist2(lm[LM.leftJaw], lm[LM.rightJaw]);
+  const jawTaper = jawWidth / fW;
+  const chinMid = { x: (lm[LM.leftJaw].x + lm[LM.rightJaw].x)/2, y: (lm[LM.leftJaw].y + lm[LM.rightJaw].y)/2 };
+  const chinDrop = dist2(lm[LM.chin], chinMid);
+  const chinRel = chinDrop / fH;
+  let Jawline = 7.5;
+  Jawline += clamp(1 - Math.abs(jawTaper - 0.78) * 5, -1, 1);
+  Jawline += clamp((chinRel - 0.08) * 12, -1, 1);
+  Jawline = clamp(Jawline, 0, 10);
+
+  // Cheekbones
+  const cheekW = dist2(lm[LM.leftCheek], lm[LM.rightCheek]);
+  let Cheekbones = 7.5 + clamp(((cheekW / jawWidth) - 1.05) * 4, -1, 1.2);
+  Cheekbones = clamp(Cheekbones, 0, 10);
+
+  // Nose
+  const noseW = dist2({ x: lm[LM.noseBridge].x - 0.03, y: lm[LM.noseBridge].y },
+                      { x: lm[LM.noseBridge].x + 0.03, y: lm[LM.noseBridge].y });
+  const noseLen = dist2(lm[LM.noseBridge], lm[LM.noseBottom]);
+  let Nose = 7.5;
+  Nose += clamp(1 - Math.abs(noseLen / fH - 0.27) * 10, -1, 1);
+  Nose = clamp(Nose, 0, 10);
+
+  // Harmony
+  const thirdA = dist2(lm[LM.foreheadTop], lm[LM.leftBrowInner]);
+  const thirdB = dist2(lm[LM.leftBrowInner], lm[LM.noseTip]);
+  const thirdC = dist2(lm[LM.noseTip], lm[LM.chin]);
+  const thirdAvg = (thirdA + thirdB + thirdC) / 3;
+  const thirdDev = (Math.abs(thirdA - thirdAvg) + Math.abs(thirdB - thirdAvg) + Math.abs(thirdC - thirdAvg)) / (thirdAvg || 1e-6);
+  const phi = fH / fW;
+  let Harmony = 8 - thirdDev * 8 + clamp(1 - Math.abs(phi - 1.45) * 2, -1.5, 1);
+  Harmony = clamp(Harmony, 0, 10);
+
+  return { Symmetry, Eyes, Lips, Jawline, Cheekbones, Nose, Harmony };
+}
+
+// ============ COMPLEXION (Skin + Hair) SAMPLING ============
+
+// Sample a circular patch from sampleCanvas at normalized coords (cx, cy)
+// with radius r (in normalized units). Returns { r,g,b, lumMean, lumVar, edgeMag, count }
+function samplePatch(cx, cy, r) {
+  const W = sampleCanvas.width, H = sampleCanvas.height;
+  const px = cx * W, py = cy * H;
+  const pr = r * Math.min(W, H);
+  const size = Math.max(8, Math.floor(pr * 2));
+  const x0 = Math.max(0, Math.floor(px - pr));
+  const y0 = Math.max(0, Math.floor(py - pr));
+  const x1 = Math.min(W, Math.floor(px + pr));
+  const y1 = Math.min(H, Math.floor(py + pr));
+  if (x1 <= x0 || y1 <= y0) return null;
+
+  let data;
+  try {
+    data = sampleCtx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+  } catch (e) { return null; }
+
+  const w = x1 - x0, h = y1 - y0;
+  let sumR = 0, sumG = 0, sumB = 0, sumL = 0, sumL2 = 0, count = 0;
+  const lums = new Float32Array(w * h);
+
+  // Pass 1: collect luminance + RGB sums (only within circular mask)
+  for (let yy = 0; yy < h; yy++) {
+    for (let xx = 0; xx < w; xx++) {
+      const dx = (xx + x0) - px;
+      const dy = (yy + y0) - py;
+      if (dx*dx + dy*dy > pr*pr) continue;
+      const idx = (yy * w + xx) * 4;
+      const R = data[idx], G = data[idx+1], B = data[idx+2];
+      const L = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+      lums[yy * w + xx] = L;
+      sumR += R; sumG += G; sumB += B;
+      sumL += L; sumL2 += L * L;
+      count++;
+    }
+  }
+  if (count < 16) return null;
+
+  const meanL = sumL / count;
+  const varL = (sumL2 / count) - meanL * meanL;
+  const stdL = Math.sqrt(Math.max(0, varL));
+
+  // Pass 2: edge magnitude via simple Sobel-ish 3x3 high-pass on luminance
+  let edgeSum = 0, edgeCount = 0;
+  for (let yy = 1; yy < h - 1; yy++) {
+    for (let xx = 1; xx < w - 1; xx++) {
+      const dx = (xx + x0) - px;
+      const dy = (yy + y0) - py;
+      if (dx*dx + dy*dy > (pr-1)*(pr-1)) continue;
+      const L = lums[yy * w + xx];
+      if (L === 0) continue;
+      const gx = lums[yy*w + (xx+1)] - lums[yy*w + (xx-1)];
+      const gy = lums[(yy+1)*w + xx] - lums[(yy-1)*w + xx];
+      edgeSum += Math.abs(gx) + Math.abs(gy);
+      edgeCount++;
+    }
+  }
+  const edgeMag = edgeCount > 0 ? edgeSum / edgeCount : 0;
+
+  return {
+    r: sumR / count, g: sumG / count, b: sumB / count,
+    lumMean: meanL, lumStd: stdL, edgeMag,
+    count,
+  };
+}
+
+function metricsComplexion(lm) {
+  // Make sure the video frame is on the sampling canvas at current dims
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  if (sampleCanvas.width !== vw) {
+    sampleCanvas.width = vw;
+    sampleCanvas.height = vh;
+  }
+  sampleCtx.drawImage(video, 0, 0, vw, vh);
+
+  // SKIN PATCHES — cheeks and forehead. Use landmarks then offset inward.
+  const lc = lm[LM.leftCheek];   // index 116 — left cheek midpoint-ish
+  const rc = lm[LM.rightCheek];  // index 345
+  const fT = lm[LM.foreheadTop]; // top of forehead
+  const nt = lm[LM.noseTip];
+  const fL = lm[LM.leftFace], fR = lm[LM.rightFace];
+  const fW = Math.abs(fR.x - fL.x);
+
+  const patchR = 0.025;
+  // Pull cheek patch slightly toward the nose-tip vertically so we're on cheek meat
+  const leftSkin = samplePatch(lc.x * 0.55 + nt.x * 0.45, lc.y * 0.6 + nt.y * 0.4, patchR);
+  const rightSkin = samplePatch(rc.x * 0.55 + nt.x * 0.45, rc.y * 0.6 + nt.y * 0.4, patchR);
+  // Forehead: between forehead top and brow line
+  const foreY = fT.y + (nt.y - fT.y) * 0.18;
+  const foreSkin = samplePatch(fT.x, foreY, patchR);
+
+  // HAIR REGION: above forehead, between face edges
+  // Sample a wider rectangle by averaging multiple small patches
+  const hairY = clamp(fT.y - fW * 0.35, 0.02, 0.5);
+  const hairR = 0.03;
+  const hairPatches = [];
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    const x = fL.x + t * (fR.x - fL.x);
+    const p = samplePatch(x, hairY, hairR);
+    if (p) hairPatches.push(p);
+  }
+
+  // ---- Skin scoring ----
+  const skinPatches = [leftSkin, rightSkin, foreSkin].filter(Boolean);
+  let Evenness = 7, Smoothness = 7, Radiance = 7, ToneMatch = 7;
+  if (skinPatches.length >= 2) {
+    const meanLum = skinPatches.reduce((a,p) => a + p.lumMean, 0) / skinPatches.length;
+    const meanStd = skinPatches.reduce((a,p) => a + p.lumStd, 0) / skinPatches.length;
+    const meanEdge = skinPatches.reduce((a,p) => a + p.edgeMag, 0) / skinPatches.length;
+
+    // Tone uniformity across patches
+    const colorDiff = skinPatches.length === 3
+      ? (Math.hypot(leftSkin.r - rightSkin.r, leftSkin.g - rightSkin.g, leftSkin.b - rightSkin.b) +
+         Math.hypot(leftSkin.r - foreSkin.r, leftSkin.g - foreSkin.g, leftSkin.b - foreSkin.b) +
+         Math.hypot(rightSkin.r - foreSkin.r, rightSkin.g - foreSkin.g, rightSkin.b - foreSkin.b)) / 3
+      : Math.hypot(skinPatches[0].r - skinPatches[1].r, skinPatches[0].g - skinPatches[1].g, skinPatches[0].b - skinPatches[1].b);
+
+    // Lower std within patch = more even
+    Evenness = clamp(10 - meanStd * 0.20, 0, 10);
+    // Lower edge magnitude = smoother
+    Smoothness = clamp(10 - meanEdge * 0.55, 0, 10);
+    // Radiance: prefer moderately bright skin with some highlights (use stdL within reasonable range and lumMean in mid-high range)
+    const lumNorm = clamp(meanLum / 255, 0, 1);
+    // Curve: peak near 0.6 luminance, but bonus for std (light variation = glow vs flat matte)
+    const lumScore = 1 - Math.abs(lumNorm - 0.6) * 1.8;
+    const glowBonus = clamp(meanStd / 30, 0, 0.6) - 0.1;
+    Radiance = clamp(5 + lumScore * 4 + glowBonus * 3, 0, 10);
+    // Tone uniformity (color diff small = good)
+    ToneMatch = clamp(10 - colorDiff * 0.09, 0, 10);
+  }
+
+  // ---- Hair scoring ----
+  let HairShine = 6.5, HairColorDepth = 6.5, HairVolume = 5;
+  if (hairPatches.length >= 3 && skinPatches.length >= 1) {
+    const refSkin = skinPatches[0];
+    // Coverage: how many sampled hair patches differ meaningfully from skin color
+    let coverCount = 0;
+    let lumSum = 0, lumStdSum = 0, satSum = 0;
+    for (const p of hairPatches) {
+      const d = Math.hypot(p.r - refSkin.r, p.g - refSkin.g, p.b - refSkin.b);
+      if (d > 30) coverCount++;
+      lumSum += p.lumMean;
+      lumStdSum += p.lumStd;
+      const mx = Math.max(p.r, p.g, p.b);
+      const mn = Math.min(p.r, p.g, p.b);
+      const sat = mx > 0 ? (mx - mn) / mx : 0;
+      satSum += sat;
+    }
+    const coverage = coverCount / hairPatches.length;
+    HairVolume = clamp(coverage * 10, 0, 10);
+    const meanLum = lumSum / hairPatches.length;
+    const meanLumStd = lumStdSum / hairPatches.length;
+    // Shine: hair with luminance variance (highlights) suggests shine. But avoid scoring background.
+    HairShine = coverage > 0.4
+      ? clamp(4 + meanLumStd / 14, 0, 10)
+      : 5; // no hair detected → neutral
+    // Color depth: saturation + brightness variance (richer = more depth)
+    const meanSat = satSum / hairPatches.length;
+    HairColorDepth = coverage > 0.4
+      ? clamp(5 + meanSat * 14 + meanLumStd / 30, 0, 10)
+      : 5;
+  }
+
+  return {
+    Evenness,
+    Smoothness,
+    Radiance,
+    "Tone match": ToneMatch,
+    "Hair shine": HairShine,
+    "Hair depth": HairColorDepth,
+    "Hair volume": HairVolume,
+  };
+}
+
+// ============ KINDNESS + VERDICTS ============
+function applyKindness(s) { return clamp(s * 0.78 + 2.0, 1.5, 9.7); }
+
+function verdictFor(score, mode) {
+  if (mode === "complexion") {
+    if (score >= 9.0) return "Glass-skin energy. Genuinely radiant.";
+    if (score >= 8.0) return "Clear, healthy, and luminous.";
+    if (score >= 7.0) return "Solid complexion with good light reflection.";
+    if (score >= 6.0) return "Healthy skin with character.";
+    if (score >= 5.0) return "Lived-in, real — and that's a look too.";
+    return "Real skin, real life. Lighting plays a huge role here.";
+  } else {
+    if (score >= 9.0) return "Statistical outlier — unusually balanced.";
+    if (score >= 8.0) return "Very harmonious composition.";
+    if (score >= 7.0) return "Strong proportional balance.";
+    if (score >= 6.0) return "Solid, well-balanced face.";
+    if (score >= 5.0) return "Distinctive and characterful.";
+    return "Unique and original — character over template.";
+  }
+}
+
+// ============ COPY ============
+const copyProportions = {
+  Symmetry: {
+    high: "Your left and right sides mirror each other unusually well. Few faces score this high here — it reads as 'put together' immediately.",
+    low: "Slight asymmetry between left and right. Every real face has it; it's also what makes a face feel real instead of CGI."
+  },
+  Eyes: {
+    high: "Eye openness, size and spacing land in proportions the brain reads easily. Your eyes carry a lot of weight in your overall look.",
+    low: "Eye proportions on the more unique side — distinctive in a way that's memorable rather than 'average pretty'."
+  },
+  Lips: {
+    high: "Lip fullness and the upper/lower ratio land in classically photogenic territory.",
+    low: "Lips on the more subtle side — they read understated and let other features lead."
+  },
+  Jawline: {
+    high: "Defined jaw and chin projection. Gives the face a strong structural anchor.",
+    low: "Softer jaw definition — reads approachable and youthful."
+  },
+  Cheekbones: {
+    high: "Cheekbones sit prominently versus jaw width — the 'structure' look people chase with contouring.",
+    low: "Cheekbones blend more smoothly into the face — softer, rounder read."
+  },
+  Nose: {
+    high: "Nose length sits in classically balanced proportion to the rest of the face.",
+    low: "Nose is the most distinctive feature on your face — distinctive noses are what make faces unforgettable."
+  },
+  Harmony: {
+    high: "The facial thirds and overall height-to-width are unusually close to classical ratios.",
+    low: "Proportions deviate from classical ratios in ways that give your face a signature."
+  }
+};
+
+const copyComplexion = {
+  Evenness: {
+    high: "Skin tone holds steady across your cheeks and forehead — minimal patchiness, no dramatic shifts. That's the foundation of clear skin.",
+    low: "Some tonal variation across the face. Could be lighting, could be redness or unevenness — niacinamide and consistent SPF help here over weeks."
+  },
+  Smoothness: {
+    high: "Very few visible edges in your skin texture sample — surface reads smooth at this distance.",
+    low: "Some texture detected in the skin patches. Texture is normal and human; gentle exfoliation and hydration can soften it if you want."
+  },
+  Radiance: {
+    high: "Skin is catching light well with healthy highlights. That's the 'lit from within' read.",
+    low: "Skin reading slightly matte or under-lit. Better lighting first; a hydrating serum or a touch of glow product if you want more shine."
+  },
+  "Tone match": {
+    high: "Cheeks and forehead are color-matched closely — no zones running noticeably warmer or cooler.",
+    low: "Different zones of your face have slightly different tones. This is extremely common and largely lighting-driven."
+  },
+  "Hair shine": {
+    high: "Hair is catching light with visible highlights — that's the read of healthy, well-conditioned hair.",
+    low: "Hair reading more matte. Could be product buildup, dryness, or just lighting. A clarifying wash + leave-in conditioner can help."
+  },
+  "Hair depth": {
+    high: "Hair has dimension — visible variation in tone across strands, which reads as richer and more interesting.",
+    low: "Hair color reads flat in this lighting. Single-tone hair can read sleek and intentional, or could use dimension if you want it."
+  },
+  "Hair volume": {
+    high: "Strong coverage above the hairline — good fullness in the sampled region.",
+    low: "Sampled less hair than expected — could be a high hairline, slicked back, hair pulled out of frame, or shaved. Not a real verdict on your actual hair."
+  }
+};
+
+// ============ MODE CONFIG ============
+const MODE = {
+  proportions: {
+    label: "PROPORTIONS",
+    idx: "01",
+    computeFn: metricsProportions,
+    copy: copyProportions,
+    keys: ["Symmetry", "Eyes", "Lips", "Jawline", "Cheekbones", "Nose", "Harmony"],
+    notes: 'Sit <em>40–60cm</em> from the camera. Face the lens directly. Neutral expression. Remove glasses for higher accuracy.',
+  },
+  complexion: {
+    label: "COMPLEXION",
+    idx: "02",
+    computeFn: metricsComplexion,
+    copy: copyComplexion,
+    keys: ["Evenness", "Smoothness", "Radiance", "Tone match", "Hair shine", "Hair depth", "Hair volume"],
+    notes: 'Use <em>natural, even light</em> facing you. Pull hair away from your face. Camera samples patches at your cheeks, forehead, and hairline.',
+  },
+};
+
+function rebuildLiveMetrics() {
+  const m = MODE[currentMode];
+  liveMetrics.innerHTML = `<div class="panel-h"><span>Live readings</span><span class="idx">▸</span></div>` +
+    m.keys.map((k, i) => `
+      <div class="live-row"><span>${k}</span><b data-key="${k}-val">—</b></div>
+      <div class="live-bar"><i data-key="${k}-bar"></i></div>
+    `).join("");
+}
+
+function updateLiveMetrics(metrics) {
+  if (!metrics) return;
+  for (const k of MODE[currentMode].keys) {
+    const v = metrics[k];
+    if (typeof v !== "number") continue;
+    const valEl = liveMetrics.querySelector(`[data-key="${k}-val"]`);
+    const barEl = liveMetrics.querySelector(`[data-key="${k}-bar"]`);
+    if (valEl) valEl.textContent = v.toFixed(1);
+    if (barEl) barEl.style.width = (clamp(v, 0, 10) * 10) + "%";
+  }
+}
+
+function setMode(m) {
+  if (m === currentMode) return;
+  currentMode = m;
+  document.body.classList.toggle("mode-complexion", m === "complexion");
+  document.body.classList.toggle("mode-proportions", m === "proportions");
+  document.querySelectorAll(".tab").forEach(t =>
+    t.classList.toggle("active", t.dataset.mode === m));
+  modeIdx.textContent = MODE[m].idx;
+  modeName.textContent = MODE[m].label;
+  modeNotes.innerHTML = MODE[m].notes;
+  rebuildLiveMetrics();
+  results.classList.remove("show");
+}
+
+// ============ DRAWING ============
+function fitCanvas() {
+  const r = video.getBoundingClientRect();
+  canvas.width = r.width * devicePixelRatio;
+  canvas.height = r.height * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+window.addEventListener("resize", fitCanvas);
+
+function drawProportionsOverlay(lms) {
+  const w = canvas.width / devicePixelRatio;
+  const h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+
+  // Small structural lines
+  ctx.strokeStyle = "rgba(184, 68, 44, 0.25)";
+  ctx.lineWidth = 0.6;
+  const lines = [
+    [LM.foreheadTop, LM.chin],
+    [LM.leftFace, LM.rightFace],
+    [LM.leftEyeOuter, LM.rightEyeOuter],
+    [LM.leftMouth, LM.rightMouth],
+    [LM.leftJaw, LM.chin],
+    [LM.rightJaw, LM.chin],
+  ];
+  for (const [a, b] of lines) {
+    ctx.beginPath();
+    ctx.moveTo(lms[a].x * w, lms[a].y * h);
+    ctx.lineTo(lms[b].x * w, lms[b].y * h);
+    ctx.stroke();
+  }
+
+  // 468 dots
+  for (let i = 0; i < lms.length; i++) {
+    const p = lms[i];
+    const x = p.x * w, y = p.y * h;
+    const isKey = KEY_POINTS.has(i);
+    ctx.fillStyle = isKey ? "#b8442c" : "rgba(255, 255, 255, 0.75)";
+    ctx.beginPath();
+    ctx.arc(x, y, isKey ? 2.2 : 0.7, 0, Math.PI * 2);
+    ctx.fill();
+    if (isKey) {
+      ctx.strokeStyle = "rgba(184, 68, 44, 0.55)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawComplexionOverlay(lms) {
+  const w = canvas.width / devicePixelRatio;
+  const h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+
+  // Sparse dots for visual grounding
+  for (let i = 0; i < lms.length; i++) {
+    if (i % 6 !== 0 && !KEY_POINTS.has(i)) continue;
+    const p = lms[i];
+    ctx.fillStyle = "rgba(255,255,255,0.5)";
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Show sampling patches (cheeks, forehead, hair line)
+  const lc = lms[LM.leftCheek], rc = lms[LM.rightCheek];
+  const fT = lms[LM.foreheadTop], nt = lms[LM.noseTip];
+  const fL = lms[LM.leftFace], fR = lms[LM.rightFace];
+  const fW = Math.abs(fR.x - fL.x);
+
+  const r = 0.025 * Math.min(w, h);
+  const patches = [
+    { x: (lc.x * 0.55 + nt.x * 0.45) * w, y: (lc.y * 0.6 + nt.y * 0.4) * h, r, lbl: "L" },
+    { x: (rc.x * 0.55 + nt.x * 0.45) * w, y: (rc.y * 0.6 + nt.y * 0.4) * h, r, lbl: "R" },
+    { x: fT.x * w, y: (fT.y + (nt.y - fT.y) * 0.18) * h, r, lbl: "F" },
+  ];
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "rgba(184, 68, 44, 0.9)";
+  for (const p of patches) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Hair line samples
+  const hairY = clamp(fT.y - fW * 0.35, 0.02, 0.5);
+  ctx.strokeStyle = "rgba(184, 68, 44, 0.7)";
+  ctx.setLineDash([3, 3]);
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    const x = (fL.x + t * (fR.x - fL.x)) * w;
+    ctx.beginPath();
+    ctx.arc(x, hairY * h, 0.03 * Math.min(w, h), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+// ============ Frame handler ============
+function onResults(res) {
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsLast > 1000) {
+    fpsStatus.textContent = fpsFrames;
+    fpsFrames = 0;
+    fpsLast = now;
+  }
+
+  if (res.multiFaceLandmarks && res.multiFaceLandmarks.length > 0) {
+    const lms = res.multiFaceLandmarks[0];
+    latestLandmarks = lms;
+
+    if (currentMode === "proportions") drawProportionsOverlay(lms);
+    else drawComplexionOverlay(lms);
+
+    // Status
+    lmCount.textContent = String(lms.length).padStart(3, "0");
+    faceStatus.textContent = "LOCKED";
+
+    const cx = (lms[LM.leftFace].x + lms[LM.rightFace].x) / 2;
+    const cy = (lms[LM.foreheadTop].y + lms[LM.chin].y) / 2;
+    const conf = clamp(1 - Math.hypot(cx - 0.5, cy - 0.5) * 1.8, 0.5, 0.99);
+    confVal.textContent = Math.round(conf * 100) + "%";
+
+    const eyeDx = lms[LM.rightEyeOuter].x - lms[LM.leftEyeOuter].x;
+    const eyeDy = lms[LM.rightEyeOuter].y - lms[LM.leftEyeOuter].y;
+    tiltX.textContent = (Math.atan2(eyeDy, eyeDx) * 180 / Math.PI).toFixed(1) + "°";
+    const faceDx = lms[LM.rightFace].x - lms[LM.leftFace].x;
+    const yaw = ((lms[LM.noseTip].x - (lms[LM.leftFace].x + lms[LM.rightFace].x)/2) / faceDx) * 90;
+    tiltY.textContent = yaw.toFixed(1) + "°";
+
+    const m = MODE[currentMode].computeFn(lms);
+    if (m) updateLiveMetrics(m);
+
+    if (scanning && m) scanSamples.push(m);
+
+    if (startBtn.disabled && !scanning) startBtn.disabled = false;
+  } else {
+    latestLandmarks = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    faceStatus.textContent = "—";
+    lmCount.textContent = "000";
+    confVal.textContent = "0%";
+    if (!scanning) startBtn.disabled = true;
+  }
+}
+
+// ============ MediaPipe + Camera ============
+async function initFaceMesh() {
+  faceMesh = new FaceMesh({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`,
+  });
+  faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: true,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+  faceMesh.onResults(onResults);
+}
+
+async function initCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 960 }, facingMode: "user" },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await new Promise((res) => video.onloadedmetadata = res);
+    await video.play();
+    fitCanvas();
+    camera = new Camera(video, {
+      onFrame: async () => {
+        if (faceMesh) await faceMesh.send({ image: video });
+      },
+      width: 640, height: 480,
+    });
+    camera.start();
+    feedStatus.textContent = "LIVE";
+  } catch (e) {
+    console.error(e);
+    showError("Camera access denied. Allow camera and reload.");
+    feedStatus.textContent = "DENIED";
+  }
+}
+
+// ============ Scan flow ============
+const SCAN_MS = 10000;
+
+function startScan() {
+  if (!latestLandmarks) { showError("No face detected. Center your face first."); return; }
+  scanning = true;
+  scanSamples = [];
+  scanStartTime = performance.now();
+  startBtn.disabled = true;
+  frame.classList.add("scanning");
+  feedStatus.textContent = "SCANNING";
+  tickScan();
+}
+
+function tickScan() {
+  if (!scanning) return;
+  const elapsed = performance.now() - scanStartTime;
+  const left = Math.max(0, SCAN_MS - elapsed);
+  const pct = clamp(elapsed / SCAN_MS, 0, 1);
+  scanstrip.style.width = (pct * 100) + "%";
+  timerNum.textContent = Math.ceil(left / 1000) + "s";
+  if (elapsed >= SCAN_MS) return finishScan();
+  requestAnimationFrame(tickScan);
+}
+
+function finishScan() {
+  scanning = false;
+  frame.classList.remove("scanning");
+  feedStatus.textContent = "LIVE";
+  scanstrip.style.width = "0%";
+
+  if (scanSamples.length < 5) {
+    showError("Not enough data captured. Try again.");
+    startBtn.disabled = false;
+    return;
+  }
+
+  // Average each metric
+  const keys = MODE[currentMode].keys;
+  const avg = {};
+  for (const k of keys) {
+    let s = 0, n = 0;
+    for (const sample of scanSamples) {
+      if (typeof sample[k] === "number") { s += sample[k]; n++; }
+    }
+    avg[k] = n > 0 ? s / n : 5;
+  }
+  showResults(avg);
+}
+
+function describeFeature(name, score) {
+  const copy = MODE[currentMode].copy[name];
+  if (!copy) return "";
+  return copy[score >= 6.5 ? "high" : "low"];
+}
+
+function showResults(avg) {
+  const keys = MODE[currentMode].keys;
+  let bestKey = keys[0], worstKey = keys[0];
+  for (const k of keys) {
+    if (avg[k] > avg[bestKey]) bestKey = k;
+    if (avg[k] < avg[worstKey]) worstKey = k;
+  }
+  const rawOverall = keys.reduce((a, k) => a + avg[k], 0) / keys.length;
+  const overall = applyKindness(rawOverall);
+  const [intPart, decPart] = overall.toFixed(1).split(".");
+  $("finalScoreInt").textContent = intPart;
+  $("finalScoreDec").textContent = decPart;
+  $("verdict").textContent = verdictFor(overall, currentMode);
+  resModeName.textContent = MODE[currentMode].label;
+
+  $("bestName").textContent = bestKey;
+  $("bestDesc").textContent = describeFeature(bestKey, avg[bestKey]);
+  $("bestScore").textContent = applyKindness(avg[bestKey]).toFixed(1) + " / 10";
+  $("worstName").textContent = worstKey;
+  $("worstDesc").textContent = describeFeature(worstKey, avg[worstKey]);
+  $("worstScore").textContent = applyKindness(avg[worstKey]).toFixed(1) + " / 10";
+
+  const bd = $("breakdown");
+  bd.innerHTML = "";
+  for (const k of keys) {
+    const adj = applyKindness(avg[k]);
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `
+      <div class="lbl">${k}</div>
+      <div class="bar"><i style="width:0%"></i></div>
+      <div class="val">${adj.toFixed(1)}<span class="small">/10</span></div>
+    `;
+    bd.appendChild(row);
+    requestAnimationFrame(() => {
+      row.querySelector("i").style.width = (adj * 10) + "%";
+    });
+  }
+
+  results.classList.add("show");
+}
+
+// ============ Events ============
+startBtn.addEventListener("click", startScan);
+rescanBtn.addEventListener("click", () => {
+  results.classList.remove("show");
+  startBtn.disabled = !latestLandmarks;
+});
+switchBtn.addEventListener("click", () => {
+  setMode(currentMode === "proportions" ? "complexion" : "proportions");
+  startBtn.disabled = !latestLandmarks;
+});
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => setMode(t.dataset.mode));
+});
+
+// ============ Boot ============
+(async function boot() {
+  rebuildLiveMetrics();
+  await initFaceMesh();
+  await initCamera();
+  setTimeout(() => loader.classList.add("hide"), 600);
+})();
+
+</script>
+</body>
+</html>
